@@ -180,6 +180,36 @@ downloading.
 `--install-dir` is not one of the function's published arguments, so it can't
 be set under `with:`.
 
+## Outputs
+
+The install step (the bare step, not `install-packages`) hands these to later
+steps in the job, once Node.js is installed:
+
+| Output | Type | Holds |
+|--------|------|-------|
+| `version` | string | The exact Node.js version installed, such as `22.11.0`, without a `v` prefix. Unlike `22` or `lts/*`, it is never a range or an alias. |
+| `path` | string | The root directory of the install, the one holding `bin/node` (`node.exe` on Windows). |
+
+`install-packages` sets no outputs. Give the step an `id` and read an output
+with `${{ steps.<id>.outputs.<name> }}`. The resolved version is handy in a
+cache key, since `lts/*` alone doesn't say what got installed:
+
+```yaml
+- node:
+    id: node
+    with:
+      node-version: lts/*
+- restore_cache:
+    keys:
+      - build-${{ steps.node.outputs.version }}-{{ checksum "package-lock.json" }}
+      - build-${{ steps.node.outputs.version }}-
+- node/install-packages
+- save_cache:
+    key: build-${{ steps.node.outputs.version }}-{{ checksum "package-lock.json" }}
+    paths:
+      - node_modules
+```
+
 ## Installing dependencies
 
 `install-packages` detects the package manager from your lockfile, runs a

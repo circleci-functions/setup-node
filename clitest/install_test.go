@@ -146,6 +146,10 @@ func TestCLI_Install_Cache(t *testing.T) {
 	assert.Equal(t, rec.saves[0].Key, wantKey)
 	assert.DeepEqual(t, rec.saves[0].Paths, []string{filepath.Join(s.Home, ".cache", "setup-node", "v22.2.0-"+platform.String())})
 	assert.Equal(t, rec.saves[0].Name, "Saving Node.js v22.2.0")
+	assert.DeepEqual(t, rec.outputs, map[string]any{
+		"version": "22.2.0",
+		"path":    filepath.Join(s.Home, ".cache", "setup-node", "v22.2.0-"+platform.String()),
+	})
 }
 
 func TestCLI_Install_CacheNonce(t *testing.T) {

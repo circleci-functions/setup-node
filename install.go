@@ -78,7 +78,7 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 	} else {
 		fmt.Fprintf(os.Stderr, "setup-node: set npm's default global prefix to %s (a prefix set in ~/.npmrc or $npm_config_prefix takes precedence)\n", prefix)
 	}
-	return nil
+	return setOutputs(ctx, client, version, root)
 }
 
 // resolve returns the version of the newest release in dist's index that
