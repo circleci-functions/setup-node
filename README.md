@@ -188,7 +188,7 @@ steps in the job, once Node.js is installed:
 | Output | Type | Holds |
 |--------|------|-------|
 | `version` | string | The exact Node.js version installed, such as `22.11.0`, without a `v` prefix. Unlike `22` or `lts/*`, it is never a range or an alias. |
-| `path` | string | The root directory of the install, the one holding `bin/node` (`node.exe` on Windows). |
+| `path` | string | The root directory of the install. `node` is in its `bin` subdirectory; on Windows `node.exe` is directly in it. |
 
 `install-packages` sets no outputs. Give the step an `id` and read an output
 with `${{ steps.<id>.outputs.<name> }}`. The resolved version is handy in a

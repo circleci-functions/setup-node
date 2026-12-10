@@ -14,7 +14,7 @@ import (
 // read with ${{ steps.<id>.outputs.<name> }}.
 var outputs = []functionyaml.Output{
 	{Name: "version", Type: "string", Description: "The exact Node.js version that was installed, such as 22.11.0, without a v prefix. Unlike the version spec asked for, it is never a range or an lts/ alias."},
-	{Name: "path", Type: "string", Description: "The root directory of the Node.js install, the one holding bin/node (node.exe on Windows)."},
+	{Name: "path", Type: "string", Description: "The root directory of the Node.js install. `node` is in its `bin` subdirectory; on Windows `node.exe` is directly in it."},
 }
 
 // setOutputs sets the outputs of an install of version, a release version such
