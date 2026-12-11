@@ -138,6 +138,7 @@ func TestCLI_InstallPackages_PinnedVersionAlreadyOnPath(t *testing.T) {
 	assert.NilError(t, err, "output: %s", out)
 
 	assert.Equal(t, len(env.npmRuns(t)), 0, "expected npm not to be run; output: %s", out)
+	assert.Equal(t, len(rec.outputs), 0, "install-packages sets no outputs")
 	for _, r := range rec.restores {
 		assert.Assert(t, !strings.HasPrefix(r.Keys[0], "setup-node-package-manager-"), "expected no package manager restore; got %v", r.Keys)
 	}

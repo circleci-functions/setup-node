@@ -29,7 +29,7 @@ func run(ctx context.Context, client *sdk.Client) error {
 		kong.Name("setup-node"),
 		kong.Description("Install Node.js, and optionally a project's dependencies, caching what each downloads. Use this function instead of the circleci/node orb."),
 		kong.UsageOnError(),
-		functionyaml.Embed(),
+		functionyaml.Embed(outputs...),
 	)
 	kCtx.BindTo(ctx, (*context.Context)(nil))
 	kCtx.Bind(client)
