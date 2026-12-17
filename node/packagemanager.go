@@ -1,14 +1,17 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // PackageManager is a supported Node.js package manager.
@@ -227,10 +230,20 @@ func inDir(cmd *exec.Cmd, dir string) *exec.Cmd {
 	return cmd
 }
 
+// outputDrainDelay is how long an install's output is still read after the
+// install exits. Its output goes through a pipe, so a process it left running
+// in the background, a postinstall script's daemon say, would hold the pipe
+// open and keep the step waiting on it forever.
+const outputDrainDelay = 2 * time.Second
+
 // InstallPackages executes the command to install packages in appDir.
 // If overrideCommand is non-empty it is shell-split and used instead of
 // pm.InstallCommand(), stdout and stderr are forwarded to the process's own
 // stdout/stderr so output is visible to the caller.
+//
+// A failure names the command that ran and, where the package manager printed
+// one, its error code, since it is the last line a reader sees: the package
+// manager's own explanation can be far above it.
 func (pm PackageManager) InstallPackages(ctx context.Context, appDir, overrideCommand string) error {
 	args, err := pm.buildArgs(overrideCommand)
 	if err != nil {
@@ -240,13 +253,20 @@ func (pm PackageManager) InstallPackages(ctx context.Context, appDir, overrideCo
 	//nolint:gosec // args[0] is either pm.Binary() or a caller-supplied binary name
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = appDir
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	var stdout, stderr errorCodeScanner
+	cmd.Stdout = io.MultiWriter(os.Stdout, &stdout)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
+	cmd.WaitDelay = outputDrainDelay
 
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s install: %w", pm, err)
+	err = cmd.Run()
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return nil
 	}
-	return nil
+	command := strings.Join(args, " ")
+	if code := cmp.Or(stderr.Code(), stdout.Code()); code != "" {
+		return fmt.Errorf("%s: %s: %w", command, code, err)
+	}
+	return fmt.Errorf("%s: %w", command, err)
 }
 
 // buildArgs returns the command args to run, either from overrideCommand or

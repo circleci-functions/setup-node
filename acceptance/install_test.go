@@ -58,3 +58,22 @@ func TestAcceptance_InstallPackages_ExplicitOverridesAutoDetection(t *testing.T)
 	assert.Assert(t, strings.Contains(out, "using package manager npm"),
 		"expected the explicit --package-manager npm to win; got: %s", out)
 }
+
+// TestAcceptance_InstallPackages_OutOfSyncLockfile verifies that when npm
+// refuses a lockfile that doesn't match package.json, setup-node's last line
+// names the command that ran and npm's error code, not just an exit status
+// under npm's usage text.
+func TestAcceptance_InstallPackages_OutOfSyncLockfile(t *testing.T) {
+	requirePM(t, "npm")
+	_, run := sandbox(t)
+	appDir := copyFixture(t, "npm")
+	// #nosec G306: fixture file, not a secret
+	assert.NilError(t, os.WriteFile(filepath.Join(appDir, "package.json"),
+		[]byte(`{"dependencies":{"is-odd":"^3.0.1","left-pad":"1.3.0"}}`), 0600))
+
+	out, err := run(t, nil, "install-packages", "--app-dir", appDir, "--cache=false")
+	assert.Assert(t, err != nil, "expected npm ci to fail; output: %s", out)
+	assert.Assert(t, strings.Contains(out, "left-pad"), "expected npm's cause to be forwarded; got: %s", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	assert.Equal(t, lines[len(lines)-1], "npm ci --no-audit --no-fund: EUSAGE: exit status 1")
+}

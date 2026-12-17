@@ -3,10 +3,13 @@ package clitest_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"gotest.tools/v3/assert"
+	"gotest.tools/v3/skip"
 )
 
 // TestCLI_UnknownFlag verifies an unrecognised flag is a non-zero exit rather
@@ -79,4 +82,92 @@ func TestCLI_InstallPackages_DefaultNpmCommand(t *testing.T) {
 	got, err := os.ReadFile(argsFile) //nolint:gosec // a path this test chose
 	assert.NilError(t, err, "npm was not run; output: %s", out)
 	assert.Equal(t, strings.TrimSpace(string(got)), "ci --no-audit --no-fund")
+}
+
+// TestCLI_InstallPackages_FailureNamesCommand verifies that when the install
+// fails, setup-node's last line names the command that ran and the package
+// manager's error code. npm prints its code before its whole usage text, so
+// without this the last line a reader sees says nothing about why.
+func TestCLI_InstallPackages_FailureNamesCommand(t *testing.T) {
+	skip.If(t, runtime.GOOS == "windows", "the package manager stubs are shell scripts")
+
+	const npmEUSAGE = "#!/bin/sh\n" +
+		"echo 'npm error code EUSAGE' >&2\n" +
+		"echo 'npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.' >&2\n" +
+		"echo 'npm error Missing: left-pad@1.3.0 from lock file' >&2\n" +
+		"echo 'npm error Clean install a project' >&2\n" +
+		"echo 'npm error Run \"npm help ci\" for more info' >&2\n" +
+		"exit 1\n"
+	tests := []struct {
+		name      string
+		pm        string
+		script    string
+		args      []string
+		wantCause string
+		wantLast  string
+	}{
+		{
+			name:      "npm ci, out-of-sync lockfile",
+			pm:        "npm",
+			script:    npmEUSAGE,
+			wantCause: "npm error Missing: left-pad@1.3.0 from lock file",
+			wantLast:  "npm ci --no-audit --no-fund: EUSAGE: exit status 1",
+		},
+		{
+			name:      "override command",
+			pm:        "npm",
+			script:    "#!/bin/sh\necho 'npm error code ERESOLVE' >&2\necho 'npm error ERESOLVE unable to resolve dependency tree' >&2\nexit 1\n",
+			args:      []string{"--override-command", "npm install --no-audit"},
+			wantCause: "npm error ERESOLVE unable to resolve dependency tree",
+			wantLast:  "npm install --no-audit: ERESOLVE: exit status 1",
+		},
+		{
+			name:      "pnpm, code on stdout",
+			pm:        "pnpm",
+			script:    "#!/bin/sh\necho ' ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\"'\nexit 1\n",
+			args:      []string{"--package-manager", "pnpm"},
+			wantCause: "Cannot install with \"frozen-lockfile\"",
+			wantLast:  "pnpm install --frozen-lockfile: ERR_PNPM_OUTDATED_LOCKFILE: exit status 1",
+		},
+		{
+			name:      "no code printed",
+			pm:        "yarn",
+			script:    "#!/bin/sh\necho 'error Your lockfile needs to be updated' >&2\nexit 2\n",
+			args:      []string{"--package-manager", "yarn"},
+			wantCause: "error Your lockfile needs to be updated",
+			wantLast:  "yarn install --frozen-lockfile: exit status 2",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, run := sandbox(t)
+			appDir := copyFixture(t, "npm")
+
+			args := append([]string{"install-packages", "--app-dir", appDir, "--cache=false"}, tc.args...)
+			out, err := run(t, map[string]string{"PATH": stubPATH(t, map[string]string{tc.pm: tc.script})}, args...)
+			assert.Assert(t, err != nil, "expected non-zero exit; output: %s", out)
+
+			assert.Assert(t, strings.Contains(out, tc.wantCause), "expected the package manager's output to be forwarded; got: %s", out)
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			assert.Equal(t, lines[len(lines)-1], tc.wantLast)
+		})
+	}
+}
+
+// TestCLI_InstallPackages_BackgroundProcessDoesNotHang verifies that an
+// install which leaves a process running that holds its output open, as a
+// postinstall script starting a daemon would, still finishes once the install
+// itself exits.
+func TestCLI_InstallPackages_BackgroundProcessDoesNotHang(t *testing.T) {
+	skip.If(t, runtime.GOOS == "windows", "the npm stub is a shell script")
+	_, run := sandbox(t)
+	appDir := copyFixture(t, "npm")
+	script := "#!/bin/sh\necho installed\nsleep 60 &\nexit 0\n"
+
+	start := time.Now()
+	out, err := run(t, map[string]string{"PATH": stubPATH(t, map[string]string{"npm": script})},
+		"install-packages", "--app-dir", appDir, "--cache=false")
+	assert.NilError(t, err, "output: %s", out)
+	assert.Assert(t, strings.Contains(out, "installed"), "output: %s", out)
+	assert.Assert(t, time.Since(start) < 30*time.Second, "install waited on its background process; took %s", time.Since(start))
 }
